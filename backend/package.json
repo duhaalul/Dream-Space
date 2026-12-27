@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "db:migrate": "tsx src/migrate.ts",
     "db:seed": "tsx src/seed.ts",
-    "test": "tsx --test test/core.test.ts",
+    "test": "tsx --test test/core.test.ts test/report-excel.test.ts",
     "test:integration": "node --env-file=.env.test --import tsx --test --test-concurrency=1 test/integration.test.ts",
     "backup": "tsx src/backup.ts"
   },

@@ -2,7 +2,7 @@ import { Router, type Response } from 'express';
 import { z } from 'zod';
 import PdfPrinter from 'pdfmake';
 import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces.js';
-import ExcelJS from 'exceljs';
+import { reportWorkbook, type ReportRow } from './report-excel.js';
 import { actorOf, role } from './auth.js';
 import { ensure, id, today } from './core.js';
 import { snapshot as read, rows, one, type Db } from './db.js';
@@ -20,7 +20,6 @@ function pdf(res: Response, filename: string, content: Content[], landscape = fa
   output.on('error', error => res.destroy(error));
   output.pipe(res); output.end();
 }
-type ReportRow = Record<string, string | number | null>;
 const labels: Record<string,string> = {
   paid_at: 'Waktu (WIB)',transaction_no: 'No. transaksi',customer_name: 'Pelanggan',customer_type: 'Jenis',package_name: 'Paket',
   persons: 'Orang',method: 'Metode',status: 'Status',amount: 'Nominal (Rp)',
@@ -131,22 +130,17 @@ reports.get('/reports/:code', async (req, res) => {
   const data = await read(db => report(db,code,range.from,range.to));
   ensure(data.length <= 10000, 'REPORT_TOO_LARGE', 'Data melebihi 10.000 baris; persempit periode', 422);
   if (q.format === 'json') { res.json({ code, ...range, rows: data }); return; }
+  if (q.format === 'xlsx') {
+    const workbook = reportWorkbook(code, range, data);
+    res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').attachment(`${code}-${range.from}-${range.to}.xlsx`);
+    await workbook.xlsx.write(res); res.end(); return;
+  }
   const columns = Object.keys(data[0] ?? { info: 'Tidak ada data' });
   const weights = columns.map(key => key === 'id' || key === 'persons' ? 0.4
     : key === 'transaction_no' || key === 'category' ? 1.5 : 1);
   const weightTotal = weights.reduce((sum,value) => sum+value,0);
   // Lebar eksplisit mencegah minimum kolom '*' mendorong tabel melewati kertas.
   const widths = weights.map(weight => (841.89-80-16*(columns.length-1))*weight/weightTotal);
-  if (q.format === 'xlsx') {
-    const workbook = new ExcelJS.Workbook(); workbook.creator = 'Dream Space';
-    const sheet = workbook.addWorksheet(code);
-    sheet.columns = columns.map(key => ({ header: labels[key] ?? key, key, width: 24 }));
-    for (const row of data) sheet.addRow(row);
-    sheet.getRow(1).font = { bold: true }; sheet.views = [{ state: 'frozen', ySplit: 1 }];
-    sheet.autoFilter = { from: { row: 1,column: 1 }, to: { row: Math.max(1,data.length+1),column: columns.length } };
-    res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').attachment(`${code}-${range.from}-${range.to}.xlsx`);
-    await workbook.xlsx.write(res); res.end(); return;
-  }
   pdf(res,`${code}-${range.from}-${range.to}.pdf`,[
     { text: `Dream Space - ${titles[code]}`, fontSize: 18, bold: true },
     { text: `${range.from} s.d. ${range.to} (WIB)`, margin: [0,6,0,12] },
